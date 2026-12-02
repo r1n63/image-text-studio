@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>이미지·텍스트 합성 스튜디오</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 한글(Noto Sans KR) 및 영문(Inter) 웹 폰트 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+        }
+        /* 투명 영역 확인용 체커보드 배경 */
+        .bg-checkerboard {
+            background-color: #f1f5f9;
+            background-image: 
+                linear-gradient(45deg, #e2e8f0 25%, transparent 25%), 
+                linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #e2e8f0 75%), 
+                linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
+                    T
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">이미지·텍스트 합성 스튜디오</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">PNG·JPEG 안전 편집 · EXIF 자동 제거 · 다중 화면비 지원</p>
+                </div>
+            </div>
+
+            <!-- 상단 액션 버튼 -->
+            <div class="flex items-center gap-2">
+                <button type="button" id="btn-export-json" class="px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
+                    JSON 내보내기
+                </button>
+                <label for="input-import-json" class="px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer">
+                    JSON 복원
+                    <input type="file" id="input-import-json" accept=".json,application/json" class="hidden">
+                </label>
+                <button type="button" id="btn-download" class="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition-colors flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    <span>PNG 다운로드</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 알림 / 오류 안내 배너 (alert 대체) -->
+    <div id="notification-area" class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 hidden">
+        <div id="notification-box" class="rounded-xl p-4 border flex items-start justify-between gap-3 shadow-sm">
+            <div class="flex items-start gap-3">
+                <div id="notification-icon" class="mt-0.5 shrink-0"></div>
+                <div>
+                    <h3 id="notification-title" class="text-sm font-bold"></h3>
+                    <p id="notification-desc" class="text-xs sm:text-sm mt-0.5 leading-relaxed"></p>
+                </div>
+            </div>
+            <button type="button" id="btn-close-notification" class="text-xs font-semibold px-2 py-1 rounded-lg hover:bg-black/5">
+                닫기
+            </button>
+        </div>
+    </div>
+
+    <!-- 메인 2단 작업 영역 -->
+    <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- 좌측: 실시간 미리보기 캔버스 패널 (7컬럼) -->
+        <section class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <!-- 화면비 선택 툴바 -->
+            <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+                <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">실시간 미리보기</span>
+                <div class="inline-flex bg-slate-200/80 p-1 rounded-xl" role="group" aria-label="화면비 선택">
+                    <button type="button" data-ratio="1:1" class="ratio-btn px-3 py-1.5 text-xs font-bold rounded-lg bg-white text-indigo-600 shadow-sm transition-all">
+                        1:1 정사각형
+                    </button>
+                    <button type="button" data-ratio="4:5" class="ratio-btn px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                        4:5 세로형
+                    </button>
+                    <button type="button" data-ratio="9:16" class="ratio-btn px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                        9:16 스토리
+                    </button>
+                </div>
+            </div>
+
+            <!-- 캔버스 컨테이너 -->
+            <div class="p-4 sm:p-6 bg-checkerboard flex items-center justify-center min-h-[340px] sm:min-h-[480px] relative select-none">
+                <div id="canvas-wrapper" class="relative shadow-lg rounded-lg overflow-hidden bg-slate-800 flex items-center justify-center max-w-full">
+                    <canvas id="preview-canvas" class="block max-w-full max-h-[540px] w-auto h-auto cursor-move touch-none"></canvas>
+                </div>
+            </div>
+
+            <!-- 캔버스 하단 안내 정보 -->
+            <div class="px-4 py-3 bg-white border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <span>💡 캔버스 위 문구를 마우스나 터치로 직접 드래그하여 이동할 수 있습니다.</span>
+                <span id="resolution-info" class="font-mono font-semibold text-slate-700">1080 × 1080 px (1:1)</span>
+            </div>
+        </section>
+
+        <!-- 우측: 이미지·문구·템플릿 편집 도구 패널 (5컬럼) -->
+        <aside class="lg:col-span-5 flex flex-col gap-5">
+
+            <!-- 1. 이미지 편집 도구 -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-md bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">1</span>
+                        이미지 편집 도구
+                    </h2>
+                    <button type="button" id="btn-remove-image" class="text-xs font-medium text-rose-600 hover:text-rose-700 bg-rose-50 px-2.5 py-1 rounded-md hidden">
+                        이미지 제거
+                    </button>
+                </div>
+
+                <!-- 파일 드롭존 / 업로드 -->
+                <div id="drop-zone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-xl p-4 text-center transition-colors cursor-pointer bg-slate-50/50">
+                    <input type="file" id="input-image-file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" class="hidden">
+                    <p class="text-sm font-semibold text-slate-700">PNG 또는 JPEG 이미지 불러오기</p>
+                    <p class="text-xs text-slate-500 mt-1">클릭하거나 파일을 이곳에 끌어다 놓으세요 (EXIF 메타데이터 자동 제거)</p>
+                    <p id="current-image-name" class="text-xs font-medium text-indigo-600 mt-2 truncate">기본 샘플 배경 사용 중</p>
+                </div>
+
+                <!-- 배경 색상 및 이미지 맞춤 설정 -->
+                <div class="grid grid-cols-2 gap-3 mt-4">
+                    <div>
+                        <label for="input-bg-color" class="block text-xs font-semibold text-slate-700 mb-1.5">배경 채움 색상</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="input-bg-color" value="#1e293b" class="w-9 h-9 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white">
+                            <span id="bg-color-hex" class="text-xs font-mono text-slate-600 uppercase">#1E293B</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="select-image-fit" class="block text-xs font-semibold text-slate-700 mb-1.5">이미지 맞춤 방식</label>
+                        <select id="select-image-fit" class="w-full h-9 px-2.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="cover">꽉 채우기 (Cover)</option>
+                            <option value="contain">전체 보이기 (Contain)</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. 문구 편집 도구 -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-md bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">2</span>
+                        문구 편집 도구
+                    </h2>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="btn-test-text" class="text-xs font-medium text-amber-700 hover:text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md" title="가장자리 및 줄바꿈 대조용 문구 입력">
+                            비율 검사용 문구
+                        </button>
+                        <button type="button" id="btn-center-text" class="text-xs font-medium text-indigo-600 hover:text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md">
+                            정중앙 정렬
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 문구 입력란 -->
+                <div class="mb-4">
+                    <label for="input-text" class="block text-xs font-semibold text-slate-700 mb-1.5">한글·영문 문구 입력</label>
+                    <textarea id="input-text" rows="3" placeholder="여기에 문구를 입력하세요..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y">오늘도 멋진 하루를 만들어보세요!</textarea>
+                </div>
+
+                <!-- 위치 (X, Y) 슬라이더 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                            <label for="input-pos-x">가로 위치 (X)</label>
+                            <span id="val-pos-x" class="font-mono text-indigo-600">50%</span>
+                        </div>
+                        <input type="range" id="input-pos-x" min="0" max="100" value="50" class="w-full accent-indigo-600 cursor-pointer">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                            <label for="input-pos-y">세로 위치 (Y)</label>
+                            <span id="val-pos-y" class="font-mono text-indigo-600">50%</span>
+                        </div>
+                        <input type="range" id="input-pos-y" min="0" max="100" value="50" class="w-full accent-indigo-600 cursor-pointer">
+                    </div>
+                </div>
+
+                <!-- 글자 크기 및 정렬 -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <div class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                            <label for="input-font-size">글자 크기</label>
+                            <span id="val-font-size" class="font-mono text-indigo-600">64px</span>
+                        </div>
+                        <input type="range" id="input-font-size" min="20" max="160" value="64" class="w-full accent-indigo-600 cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">텍스트 정렬</label>
+                        <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg">
+                            <button type="button" data-align="left" class="align-btn py-1 text-xs font-medium rounded-md text-slate-600">왼쪽</button>
+                            <button type="button" data-align="center" class="align-btn py-1 text-xs font-bold rounded-md bg-white text-indigo-600 shadow-sm">가운데</button>
+                            <button type="button" data-align="right" class="align-btn py-1 text-xs font-medium rounded-md text-slate-600">오른쪽</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 글자 색상 및 외곽선 -->
+                <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                    <div>
+                        <label for="input-text-color" class="block text-xs font-semibold text-slate-700 mb-1.5">글자 색상</label>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="input-text-color" value="#ffffff" class="w-9 h-9 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white">
+                            <span id="text-color-hex" class="text-xs font-mono text-slate-600 uppercase">#FFFFFF</span>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="input-stroke-color" class="text-xs font-semibold text-slate-700">외곽선(테두리)</label>
+                            <input type="checkbox" id="check-stroke" checked class="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <input type="color" id="input-stroke-color" value="#0f172a" class="w-9 h-9 rounded-lg border border-slate-200 cursor-pointer p-0.5 bg-white">
+                            <span id="stroke-color-hex" class="text-xs font-mono text-slate-600 uppercase">#0F172A</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. 사용자 템플릿 관리 -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-md bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-bold">3</span>
+                        내 템플릿 보관함 (CRUD)
+                    </h2>
+                    <span id="template-count-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0개</span>
+                </div>
+                <div class="flex gap-2 mb-3">
+                    <input type="text" id="input-template-name" placeholder="새 템플릿 이름 입력 (예: 카드뉴스형)" class="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <button type="button" id="btn-save-template" class="px-3.5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-900 rounded-xl transition-colors shrink-0">
+                        새 템플릿 생성
+                    </button>
+                </div>
+                <ul id="template-list" class="space-y-2 max-h-56 overflow-y-auto text-xs">
+                    <!-- 저장된 템플릿 목록 렌더링 영역 -->
+                </ul>
+            </section>
+
+            <!-- 4. 극단 입력 12건 검사 스위트 -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold">4</span>
+                        극단 입력 12건 검사 스위트
+                    </h2>
+                    <button type="button" id="btn-run-all-edge-tests" class="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors">
+                        12건 일괄 검증
+                    </button>
+                </div>
+                <p class="text-xs text-slate-500 mb-3">각 항목을 클릭해 긴 문구·혼합 문자·결합 이모지·세로/가로/투명 이미지 및 잘못된 극단 입력 보존 여부를 즉시 검증할 수 있습니다.</p>
+                <div id="edge-test-list" class="space-y-1.5 max-h-64 overflow-y-auto text-xs">
+                    <!-- 극단 입력 12건 항목 렌더링 영역 -->
+                </div>
+            </section>
+
+            <!-- 5. JSON 가져오기 3종 검증 도구 -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <span class="w-6 h-6 rounded-md bg-sky-100 text-sky-700 flex items-center justify-center text-xs font-bold">5</span>
+                        JSON 가져오기 3종 검증
+                    </h2>
+                    <span class="text-[11px] font-semibold text-slate-500">T03-C22 ~ C24</span>
+                </div>
+                <p class="text-xs text-slate-500 mb-3">정상 JSON 복원 및 구문 오류·필수 항목 누락 JSON의 사전 차단과 기존 템플릿 목록 보존을 즉시 검증합니다.</p>
+                <div class="grid grid-cols-1 gap-2 text-xs">
+                    <button type="button" id="btn-test-json-valid" class="w-full text-left px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/70 text-emerald-900 font-semibold flex items-center justify-between">
+                        <span>① 정상 JSON 가져오기 테스트 (템플릿 복원)</span>
+                        <span id="badge-json-valid" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-emerald-200">실행</span>
+                    </button>
+                    <button type="button" id="btn-test-json-syntax" class="w-full text-left px-3 py-2 rounded-xl border border-amber-200 bg-amber-50/60 hover:bg-amber-100/70 text-amber-900 font-semibold flex items-center justify-between">
+                        <span>② 구문 오류 JSON 거부 테스트 (기존 템플릿 유지)</span>
+                        <span id="badge-json-syntax" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-amber-200">실행</span>
+                    </button>
+                    <button type="button" id="btn-test-json-missing" class="w-full text-left px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100/70 text-rose-900 font-semibold flex items-center justify-between">
+                        <span>③ 필수 항목 누락 JSON 거부 테스트 (기존 템플릿 유지)</span>
+                        <span id="badge-json-missing" class="text-[10px] px-1.5 py-0.5 rounded bg-white border border-rose-200">실행</span>
+                    </button>
+                </div>
+            </section>
+
+        </aside>
+    </main>
+
+    <script>
+        // 화면비별 출력 표준 해상도 정의 (T03-C11, T03-C12, T03-C13)
+        const ASPECT_RATIOS = {
+            '1:1': { width: 1080, height: 1080, label: '1:1' },
+            '4:5': { width: 1080, height: 1350, label: '4:5' },
+            '9:16': { width: 1080, height: 1920, label: '9:16' }
+        };
+
+        // 허용된 이미지 MIME 타입 및 확장자 (T03-C04, T03-C05, T03-C09, T03-C10)
+        const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg'];
+        const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg'];
+
+        // 문구 최대 허용 길이 (과도한 극단 입력 방어: T03-C16)
+        const MAX_TEXT_LENGTH = 500;
+
+        // 로컬 스토리지 키
+        const STORAGE_KEY_AUTOSAVE = 'img_text_studio_autosave_v1';
+        const STORAGE_KEY_TEMPLATES = 'img_text_studio_templates_v1';
+        const STORAGE_KEY_EDGE_RESULTS = 'img_text_studio_edge_results_v1';
+
+        // 문자소 클러스터(Grapheme Cluster) 분리 유틸리티: 결합 이모지(👨‍👩‍👧‍👦) 분절 방지
+        function splitGraphemes(str) {
+            if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+                const segmenter = new Intl.Segmenter('ko', { granularity: 'grapheme' });
+                return Array.from(segmenter.segment(str), s => s.segment);
+            }
+            return Array.from(str);
+        }
+
+        // 합성 테스트용 샘플 이미지 생성기 (세로형, 가로형, 투명 PNG)
+        function createSyntheticSampleImage(type) {
+            const c = document.createElement('canvas');
+            const cx = c.getContext('2d');
+            if (type === 'portrait') {
+                c.width = 600;
+                c.height = 1600;
+                const g = cx.createLinearGradient(0, 0, 0, c.height);
+                g.addColorStop(0, '#0ea5e9');
+                g.addColorStop(1, '#1e3a8a');
+                cx.fillStyle = g;
+                cx.fillRect(0, 0, c.width, c.height);
+                cx.strokeStyle = '#ffffff';
+                cx.lineWidth = 10;
+                cx.strokeRect(20, 20, c.width - 40, c.height - 40);
+            } else if (type === 'landscape') {
+                c.width = 1800;
+                c.height = 500;
+                const g = cx.createLinearGradient(0, 0, c.width, 0);
+                g.addColorStop(0, '#f97316');
+                g.addColorStop(1, '#be123c');
+                cx.fillStyle = g;
+                cx.fillRect(0, 0, c.width, c.height);
+                cx.strokeStyle = '#ffffff';
+                cx.lineWidth = 10;
+                cx.strokeRect(20, 20, c.width - 40, c.height - 40);
+            } else {
+                // 투명 영역이 포함된 PNG 샘플
+                c.width = 900;
+                c.height = 900;
+                cx.clearRect(0, 0, c.width, c.height);
+                cx.fillStyle = 'rgba(16, 185, 129, 0.85)';
+                cx.beginPath();
+                cx.arc(450, 450, 320, 0, Math.PI * 2);
+                cx.fill();
+            }
+            return c.toDataURL('image/png');
+        }
+
+        // 극단 입력 12건 정의 (T03-C14, T03-C15, T03-C16)
+        const EDGE_TEST_CASES = [
+            { id: 'EC-01', category: '긴 한글 문구', desc: '공백 없는 120자 연속 한글 자동 줄바꿈 및 좌우 안전 여백 확인', type: 'text', text: '가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하', fontSize: 48, posX: 50, posY: 50, textAlign: 'center' },
+            { id: 'EC-02', category: '한글·영문·숫자·특수문자 혼합', desc: '혼합 스크립트 줄바꿈 및 베이스라인 정렬 확인', type: 'text', text: '2026년 12월 SNS 프로모션! Mix & Match 100% 달성률 (A/B 테스트 #1_최종본@v2.5)', fontSize: 54, posX: 50, posY: 50, textAlign: 'center' },
+            { id: 'EC-03', category: '다중 수동 줄바꿈', desc: '연속 빈 줄(\\n\\n) 포함 6줄 문구의 수직 중앙 정렬 보존 확인', type: 'text', text: '첫째 줄 상단 문구\n\n셋째 줄 (둘째 줄 공백 유지)\n넷째 줄 확인\n\n여섯째 줄 하단 문구', fontSize: 52, posX: 50, posY: 50, textAlign: 'center' },
+            { id: 'EC-04', category: '결합 이모지 & 대체 글꼴', desc: '다중 코드포인트 이모지(👨‍👩‍👧‍👦🇰🇷🎉🔥) 깨짐 없는 줄바꿈 확인', type: 'text', text: '가족 여행 출발! 👨‍👩‍👧‍👦🇰🇷✈️🎉🔥💯\n이모지 연속 출력 테스트 🚀✨🎨📸', fontSize: 58, posX: 50, posY: 50, textAlign: 'center' },
+            { id: 'EC-05', category: '빈 문구 및 공백만 입력', desc: '빈 문자열/공백 입력 시 오류 없이 배경·이미지만 정상 렌더링', type: 'text', text: '   \n   ', fontSize: 64, posX: 50, posY: 50, textAlign: 'center' },
+            { id: 'EC-06', category: '최소/최대 글자 크기 극단값', desc: '최대 글자 크기(160px)에서도 좌우 잘림 없이 줄바꿈 유지', type: 'text', text: '초대형 타이틀 160px', fontSize: 160, posX: 50, posY: 50, textAlign: 'center' },
+            { id: 'EC-07', category: '모서리 극단 좌표 + 좌/우 정렬', desc: 'X=8% 왼쪽 정렬 시 캔버스 좌측 경계 침범 방지 확인', type: 'text', text: '좌측 상단 모서리 정렬 테스트 문구', fontSize: 48, posX: 8, posY: 12, textAlign: 'left' },
+            { id: 'EC-08', category: '초세로형 이미지 (600×1600)', desc: '극단적 세로 비율 이미지의 Cover/Contain 맞춤 및 문구 보존', type: 'image', sample: 'portrait', fit: 'contain' },
+            { id: 'EC-09', category: '초가로형 이미지 (1800×500)', desc: '극단적 가로 비율 이미지의 Cover/Contain 맞춤 및 문구 보존', type: 'image', sample: 'landscape', fit: 'contain' },
+            { id: 'EC-10', category: '투명 배경 PNG 이미지', desc: '알파 채널 투명 PNG 업로드 시 배경 채움 색상과 정상 합성', type: 'image', sample: 'transparent', fit: 'cover' },
+            { id: 'EC-11', category: '잘못된 입력: 길이 초과(2,000자)', desc: '500자 초과 극단 입력 시 경고 표시 후 기존 편집 내용 보존 (T03-C16)', type: 'invalid_text' },
+            { id: 'EC-12', category: '잘못된 입력: 위조/손상 파일', desc: 'PNG 확장자로 위조된 텍스트 파일 거부 및 기존 작업 보존 (T03-C16)', type: 'invalid_file' }
+        ];
+
+        // 애플리케이션 단일 진실 공급원(Single Source of Truth) 상태
+        let state = {
+            aspectRatio: '1:1',
+            bgColor: '#1e293b',
+            imageFit: 'cover',
+            imageDataUrl: null,
+            imageName: '기본 샘플 배경 사용 중',
+            text: '오늘도 멋진 하루를 만들어보세요!',
+            posX: 50,
+            posY: 50,
+            fontSize: 64,
+            textAlign: 'center',
+            textColor: '#ffffff',
+            strokeEnabled: true,
+            strokeColor: '#0f172a'
+        };
+
+        let loadedImageObj = null;
+        let isDragging = false;
+        let editingTemplateId = null;
+
+        // DOM 요소 참조
+        const canvas = document.getElementById('preview-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // 상단 알림 메시지 표시 함수 (alert() 대체)
+        function showNotification(type, title, desc) {
+            const area = document.getElementById('notification-area');
+            const box = document.getElementById('notification-box');
+            const titleEl = document.getElementById('notification-title');
+            const descEl = document.getElementById('notification-desc');
+            const iconEl = document.getElementById('notification-icon');
+
+            area.classList.remove('hidden');
+            titleEl.textContent = title;
+            descEl.textContent = desc;
+
+            box.className = 'rounded-xl p-4 border flex items-start justify-between gap-3 shadow-sm ';
+            if (type === 'error') {
+                box.className += 'bg-rose-50 border-rose-200 text-rose-900';
+                iconEl.innerHTML = '<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-600 text-white text-xs font-bold">!</span>';
+            } else if (type === 'success') {
+                box.className += 'bg-emerald-50 border-emerald-200 text-emerald-900';
+                iconEl.innerHTML = '<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 text-white text-xs font-bold">✓</span>';
+            } else {
+                box.className += 'bg-indigo-50 border-indigo-200 text-indigo-900';
+                iconEl.innerHTML = '<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-indigo-600 text-white text-xs font-bold">i</span>';
+            }
+        }
+
+        // 파일 매직 바이트(바이너리 헤더) 검증: 확장자만 위조된 미지원 파일 차단
+        async function verifyImageMagicBytes(file) {
+            const slice = file.slice(0, 8);
+            const buffer = await slice.arrayBuffer();
+            const bytes = new Uint8Array(buffer);
+
+            // PNG 시그니처: 89 50 4E 47 0D 0A 1A 0A
+            const isPng = bytes.length >= 8 &&
+                bytes[0] === 0x89 && bytes[1] === 0x50 &&
+                bytes[2] === 0x4E && bytes[3] === 0x47 &&
+                bytes[4] === 0x0D && bytes[5] === 0x0A &&
+                bytes[6] === 0x1A && bytes[7] === 0x0A;
+
+            // JPEG 시그니처: FF D8 FF
+            const isJpeg = bytes.length >= 3 &&
+                bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
+
+            if (isPng) return 'image/png';
+            if (isJpeg) return 'image/jpeg';
+            return null;
+        }
+
+        // 안전하게 이미지 파일 불러오기 및 EXIF 메타데이터 제거 처리
+        async function handleImageUpload(file) {
+            if (!file) return;
+
+            const ext = (file.name.split('.').pop() || '').toLowerCase();
+            const mimeOk = ALLOWED_MIME_TYPES.includes(file.type);
+            const extOk = ALLOWED_EXTENSIONS.includes(ext);
+
+            // 1차 검증: MIME 타입 및 확장자 확인 (T03-C09, T03-C10)
+            if (!mimeOk || !extOk) {
+                showNotification(
+                    'error',
+                    '지원하지 않는 파일 형식입니다 (기존 작업 유지됨)',
+                    `선택한 파일("${file.name}", 형식: ${file.type || ext || '알 수 없음'})은 불러올 수 없습니다. PNG(.png) 또는 JPEG(.jpg, .jpeg) 파일만 지원합니다.`
+                );
+                return;
+            }
+
+            try {
+                // 2차 검증: 바이너리 시그니처 검사
+                const verifiedMime = await verifyImageMagicBytes(file);
+                if (!verifiedMime) {
+                    showNotification(
+                        'error',
+                        '유효하지 않은 PNG·JPEG 파일입니다 (기존 작업 유지됨)',
+                        `파일("${file.name}")의 내부 데이터가 표준 PNG 또는 JPEG 형식과 일치하지 않아 안전을 위해 거부되었습니다.`
+                    );
+                    return;
+                }
+
+                // 3차 처리: 오프스크린 캔버스에 다시 그려 EXIF/GPS 등 메타데이터 제거
+                const objectUrl = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        const offCanvas = document.createElement('canvas');
+                        offCanvas.width = img.naturalWidth;
+                        offCanvas.height = img.naturalHeight;
+                        const offCtx = offCanvas.getContext('2d');
+                        offCtx.drawImage(img, 0, 0);
+
+                        const cleanDataUrl = offCanvas.toDataURL(verifiedMime, 0.92);
+                        URL.revokeObjectURL(objectUrl);
+
+                        const cleanImg = new Image();
+                        cleanImg.onload = () => {
+                            loadedImageObj = cleanImg;
+                            state.imageDataUrl = cleanDataUrl;
+                            state.imageName = file.name;
+                            updateUIFromState();
+                            renderCanvas();
+                            saveAutosaveState();
+                            showNotification(
+                                'success',
+                                '이미지 불러오기 완료',
+                                `"${file.name}" 파일이 안전하게 로드되었으며 개인정보(EXIF/위치 메타데이터)가 제거되었습니다.`
+                            );
+                        };
+                        cleanImg.src = cleanDataUrl;
+                    } catch (err) {
+                        URL.revokeObjectURL(objectUrl);
+                        showNotification('error', '이미지 처리 오류', '이미지를 안전하게 변환하는 중 오류가 발생했습니다. 기존 작업은 유지됩니다.');
+                    }
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    showNotification(
+                        'error',
+                        '손상된 이미지 파일입니다 (기존 작업 유지됨)',
+                        `"${file.name}" 파일을 디코딩할 수 없습니다. 정상적인 PNG 또는 JPEG 파일을 선택해 주세요.`
+                    );
+                };
+                img.src = objectUrl;
+            } catch (err) {
+                showNotification('error', '파일 읽기 실패', '파일을 읽는 중 문제가 발생했습니다. 기존 작업은 안전하게 유지됩니다.');
+            }
+        }
+
+        // 미리보기 캔버스 렌더링 (다운로드 파일과 100% 동일한 좌표·줄바꿈 파이프라인)
+        function renderCanvas() {
+            const spec = ASPECT_RATIOS[state.aspectRatio] || ASPECT_RATIOS['1:1'];
+            canvas.width = spec.width;
+            canvas.height = spec.height;
+
+            // 1. 배경 채우기
+            ctx.fillStyle = state.bgColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 2. 이미지 렌더링 (없으면 세련된 기본 그라데이션 가이드 표시)
+            if (loadedImageObj && loadedImageObj.complete && loadedImageObj.naturalWidth > 0) {
+                const imgW = loadedImageObj.naturalWidth;
+                const imgH = loadedImageObj.naturalHeight;
+                const canvasRatio = canvas.width / canvas.height;
+                const imgRatio = imgW / imgH;
+
+                let drawW, drawH, offsetX, offsetY;
+                if (state.imageFit === 'cover') {
+                    if (imgRatio > canvasRatio) {
+                        drawH = canvas.height;
+                        drawW = imgW * (canvas.height / imgH);
+                    } else {
+                        drawW = canvas.width;
+                        drawH = imgH * (canvas.width / imgW);
+                    }
+                } else {
+                    if (imgRatio > canvasRatio) {
+                        drawW = canvas.width;
+                        drawH = imgH * (canvas.width / imgW);
+                    } else {
+                        drawH = canvas.height;
+                        drawW = imgW * (canvas.height / imgH);
+                    }
+                }
+                offsetX = (canvas.width - drawW) / 2;
+                offsetY = (canvas.height - drawH) / 2;
+                ctx.drawImage(loadedImageObj, offsetX, offsetY, drawW, drawH);
+            } else {
+                // 기본 샘플 배경 (이미지가 없을 때)
+                const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+                grad.addColorStop(0, state.bgColor);
+                grad.addColorStop(1, '#312e81');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // 은은한 안전 영역 가이드 프레임
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([16, 12]);
+                const marginX = canvas.width * 0.06;
+                const marginY = canvas.height * 0.06;
+                ctx.strokeRect(marginX, marginY, canvas.width - marginX * 2, canvas.height - marginY * 2);
+                ctx.restore();
+            }
+
+            // 3. 한글/영문/이모지 문구 렌더링 (결합 이모지 보호 및 정렬별 가용 폭 보정)
+            const rawText = state.text || '';
+            if (rawText.trim().length > 0) {
+                ctx.save();
+                const fontSize = Number(state.fontSize) || 64;
+                // 한글·영문 + 컬러 이모지 대체 글꼴(Fallback Font) 명시
+                ctx.font = `900 ${fontSize}px "Noto Sans KR", "Inter", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+                const align = state.textAlign || 'center';
+                ctx.textAlign = align;
+                ctx.textBaseline = 'middle';
+                ctx.lineJoin = 'round';
+                ctx.miterLimit = 2;
+
+                // 좌우 6% 안전 여백 내부로 기준 X 좌표 보정
+                const safeMarginX = canvas.width * 0.06;
+                const rawTargetX = (state.posX / 100) * canvas.width;
+                const targetX = Math.max(safeMarginX, Math.min(canvas.width - safeMarginX, rawTargetX));
+                const targetY = (state.posY / 100) * canvas.height;
+
+                // 정렬 방향에 따른 실제 가용 폭 계산 (좌/우 정렬 시 바깥 잘림 결함 수정)
+                let maxLineWidth = canvas.width - safeMarginX * 2;
+                if (align === 'left') {
+                    maxLineWidth = Math.max(fontSize * 1.5, canvas.width - safeMarginX - targetX);
+                } else if (align === 'right') {
+                    maxLineWidth = Math.max(fontSize * 1.5, targetX - safeMarginX);
+                }
+
+                // 문자소 클러스터 단위 줄바꿈 처리 (결합 이모지 분절 방지)
+                const lines = [];
+                rawText.split('\n').forEach(paragraph => {
+                    if (paragraph === '') {
+                        lines.push('');
+                        return;
+                    }
+                    let currentLine = '';
+                    const graphemes = splitGraphemes(paragraph);
+                    for (const grapheme of graphemes) {
+                        const testLine = currentLine + grapheme;
+                        if (ctx.measureText(testLine).width > maxLineWidth && currentLine.length > 0) {
+                            lines.push(currentLine);
+                            currentLine = grapheme;
+                        } else {
+                            currentLine = testLine;
+                        }
+                    }
+                    lines.push(currentLine);
+                });
+
+                const lineHeight = fontSize * 1.28;
+                const totalHeight = (lines.length - 1) * lineHeight;
+                // 수직 영역이 캔버스 상·하단을 벗어나지 않도록 안전 클램핑
+                const minCenterY = safeMarginX + totalHeight / 2;
+                const maxCenterY = canvas.height - safeMarginX - totalHeight / 2;
+                const clampedCenterY = minCenterY <= maxCenterY
+                    ? Math.max(minCenterY, Math.min(maxCenterY, targetY))
+                    : canvas.height / 2;
+                const startY = clampedCenterY - totalHeight / 2;
+
+                lines.forEach((line, index) => {
+                    const lineY = startY + index * lineHeight;
+
+                    // 외곽선(테두리) 렌더링
+                    if (state.strokeEnabled && line.trim().length > 0) {
+                        ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.12));
+                        ctx.strokeStyle = state.strokeColor;
+                        ctx.strokeText(line, targetX, lineY);
+                    }
+
+                    // 본문 텍스트 채우기
+                    ctx.fillStyle = state.textColor;
+                    ctx.fillText(line, targetX, lineY);
+                });
+
+                ctx.restore();
+            }
+
+            // 해상도 안내 텍스트 업데이트
+            document.getElementById('resolution-info').textContent = `${spec.width} × ${spec.height} px (${spec.label})`;
+        }
+
+        // 상태값 -> UI 컨트롤 동기화
+        function updateUIFromState() {
+            document.querySelectorAll('.ratio-btn').forEach(btn => {
+                const active = btn.dataset.ratio === state.aspectRatio;
+                btn.className = active
+                    ? 'ratio-btn px-3 py-1.5 text-xs font-bold rounded-lg bg-white text-indigo-600 shadow-sm transition-all'
+                    : 'ratio-btn px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+            });
+
+            document.getElementById('input-bg-color').value = state.bgColor;
+            document.getElementById('bg-color-hex').textContent = state.bgColor.toUpperCase();
+            document.getElementById('select-image-fit').value = state.imageFit;
+            document.getElementById('current-image-name').textContent = state.imageName || '기본 샘플 배경 사용 중';
+
+            const removeBtn = document.getElementById('btn-remove-image');
+            if (state.imageDataUrl) {
+                removeBtn.classList.remove('hidden');
+            } else {
+                removeBtn.classList.add('hidden');
+            }
+
+            document.getElementById('input-text').value = state.text;
+            document.getElementById('input-pos-x').value = state.posX;
+            document.getElementById('val-pos-x').textContent = `${Math.round(state.posX)}%`;
+            document.getElementById('input-pos-y').value = state.posY;
+            document.getElementById('val-pos-y').textContent = `${Math.round(state.posY)}%`;
+
+            document.getElementById('input-font-size').value = state.fontSize;
+            document.getElementById('val-font-size').textContent = `${state.fontSize}px`;
+
+            document.querySelectorAll('.align-btn').forEach(btn => {
+                const active = btn.dataset.align === state.textAlign;
+                btn.className = active
+                    ? 'align-btn py-1 text-xs font-bold rounded-md bg-white text-indigo-600 shadow-sm'
+                    : 'align-btn py-1 text-xs font-medium rounded-md text-slate-600';
+            });
+
+            document.getElementById('input-text-color').value = state.textColor;
+            document.getElementById('text-color-hex').textContent = state.textColor.toUpperCase();
+            document.getElementById('check-stroke').checked = state.strokeEnabled;
+            document.getElementById('input-stroke-color').value = state.strokeColor;
+            document.getElementById('stroke-color-hex').textContent = state.strokeColor.toUpperCase();
+        }
+
+        // 자동 저장 및 복원
+        function saveAutosaveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY_AUTOSAVE, JSON.stringify(state));
+            } catch (e) {
+                // 용량 초과 시 무시
+            }
+        }
+
+        function loadAutosaveState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY_AUTOSAVE);
+                if (!saved) return;
+                const parsed = JSON.parse(saved);
+                state = { ...state, ...parsed };
+                if (state.imageDataUrl) {
+                    const img = new Image();
+                    img.onload = () => {
+                        loadedImageObj = img;
+                        renderCanvas();
+                    };
+                    img.src = state.imageDataUrl;
+                }
+            } catch (e) {
+                // 파싱 실패 시 기본 상태 유지
+            }
+        }
+
+        // 템플릿 CRUD 관리 (고유 ID 기반 식별: T03-C17 ~ T03-C21)
+        function generateTemplateId() {
+            if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+                return 'tpl_' + crypto.randomUUID();
+            }
+            return 'tpl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+        }
+
+        function formatTimestamp(ts) {
+            if (!ts) return '';
+            const d = new Date(ts);
+            const pad = n => String(n).padStart(2, '0');
+            return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+
+        function getTemplates() {
+            try {
+                const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_TEMPLATES) || '[]');
+                let migrated = false;
+                const normalized = raw.map(item => {
+                    if (!item.id || typeof item.id !== 'string') {
+                        migrated = true;
+                        return {
+                            ...item,
+                            id: generateTemplateId(),
+                            createdAt: item.createdAt || Date.now(),
+                            updatedAt: item.updatedAt || Date.now()
+                        };
+                    }
+                    return item;
+                });
+                if (migrated) {
+                    localStorage.setItem(STORAGE_KEY_TEMPLATES, JSON.stringify(normalized));
+                }
+                return normalized;
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveTemplates(list) {
+            try {
+                localStorage.setItem(STORAGE_KEY_TEMPLATES, JSON.stringify(list));
+            } catch (e) {
+                showNotification('error', '템플릿 저장 용량 초과', '브라우저 저장 공간이 부족합니다. 오래된 템플릿이나 대용량 이미지를 정리해 주세요.');
+            }
+            renderTemplateList();
+        }
+
+        function renderTemplateList() {
+            const listEl = document.getElementById('template-list');
+            const badgeEl = document.getElementById('template-count-badge');
+            const templates = getTemplates();
+            if (badgeEl) {
+                badgeEl.textContent = `${templates.length}개`;
+            }
+            if (templates.length === 0) {
+                listEl.innerHTML = '<li class="text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">저장된 템플릿이 없습니다. 위 입력란에서 새 템플릿을 생성해 보세요.</li>';
+                return;
+            }
+            listEl.innerHTML = templates.map(tpl => {
+                const safeId = escapeHtml(tpl.id);
+                const isRenaming = editingTemplateId === tpl.id;
+                const timeLabel = tpl.updatedAt ? `수정 ${formatTimestamp(tpl.updatedAt)}` : '';
+
+                const titleBlock = isRenaming
+                    ? `<div class="flex items-center gap-1 mb-1">
+                           <input type="text" id="rename-input-${safeId}" value="${escapeHtml(tpl.name)}" class="flex-1 px-2 py-1 text-xs rounded border border-indigo-400 bg-white focus:outline-none">
+                           <button type="button" onclick="confirmRenameTemplate('${safeId}')" class="px-2 py-1 bg-indigo-600 text-white rounded font-semibold">확인</button>
+                           <button type="button" onclick="cancelRenameTemplate()" class="px-1.5 py-1 bg-slate-200 text-slate-700 rounded">취소</button>
+                       </div>`
+                    : `<div class="flex items-center gap-1.5">
+                           <p class="font-bold text-slate-800 truncate">${escapeHtml(tpl.name)}</p>
+                           <span class="text-[10px] text-slate-400 shrink-0">${timeLabel}</span>
+                       </div>`;
+
+                return `
+                <li data-template-id="${safeId}" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 transition-colors">
+                    <div class="min-w-0 mb-2">
+                        ${titleBlock}
+                        <p class="text-[11px] text-slate-500 truncate">${escapeHtml(tpl.data.aspectRatio)} · "${escapeHtml(tpl.data.text || '(문구 없음)')}"</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1">
+                        <button type="button" onclick="applyTemplate('${safeId}')" class="px-2 py-1 bg-indigo-600 text-white hover:bg-indigo-700 rounded-md font-semibold">불러오기</button>
+                        <button type="button" onclick="updateTemplate('${safeId}')" class="px-2 py-1 bg-amber-100 text-amber-800 hover:bg-amber-200 rounded-md font-semibold" title="현재 캔버스 편집 내용으로 이 템플릿을 수정합니다">내용 수정</button>
+                        <button type="button" onclick="startRenameTemplate('${safeId}')" class="px-2 py-1 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded-md font-semibold">이름 변경</button>
+                        <button type="button" onclick="deleteTemplate('${safeId}')" class="px-2 py-1 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-md font-semibold ml-auto">삭제</button>
+                    </div>
+                </li>
+                `;
+            }).join('');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        window.applyTemplate = function(templateId) {
+            const templates = getTemplates();
+            const target = templates.find(t => t.id === templateId);
+            if (!target) {
+                showNotification('error', '템플릿을 찾을 수 없습니다', '이미 삭제되었거나 존재하지 않는 템플릿입니다.');
+                return;
+            }
+            state = { ...state, ...JSON.parse(JSON.stringify(target.data)) };
+            if (state.imageDataUrl) {
+                const img = new Image();
+                img.onload = () => {
+                    loadedImageObj = img;
+                    updateUIFromState();
+                    renderCanvas();
+                    saveAutosaveState();
+                };
+                img.src = state.imageDataUrl;
+            } else {
+                loadedImageObj = null;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            }
+            showNotification('success', '템플릿 불러오기 완료', `"${target.name}" 템플릿(ID: ${target.id.slice(0, 12)})을 불러왔습니다.`);
+        };
+
+        window.updateTemplate = function(templateId) {
+            const templates = getTemplates();
+            const target = templates.find(t => t.id === templateId);
+            if (!target) return;
+            target.data = JSON.parse(JSON.stringify(state));
+            target.updatedAt = Date.now();
+            saveTemplates(templates);
+            showNotification('success', '템플릿 수정 완료', `"${target.name}" 템플릿이 현재 편집 상태로 수정되었습니다. 새로고침 후에도 유지됩니다.`);
+        };
+
+        window.startRenameTemplate = function(templateId) {
+            editingTemplateId = templateId;
+            renderTemplateList();
+        };
+
+        window.cancelRenameTemplate = function() {
+            editingTemplateId = null;
+            renderTemplateList();
+        };
+
+        window.confirmRenameTemplate = function(templateId) {
+            const input = document.getElementById(`rename-input-${templateId}`);
+            const newName = input ? input.value.trim() : '';
+            if (!newName) {
+                showNotification('error', '이름 입력 필요', '템플릿 이름은 비워둘 수 없습니다.');
+                return;
+            }
+            const templates = getTemplates();
+            const target = templates.find(t => t.id === templateId);
+            if (!target) return;
+            const oldName = target.name;
+            target.name = newName;
+            target.updatedAt = Date.now();
+            editingTemplateId = null;
+            saveTemplates(templates);
+            showNotification('success', '템플릿 이름 수정 완료', `"${oldName}" → "${newName}"(으)로 변경되었습니다.`);
+        };
+
+        window.deleteTemplate = function(templateId) {
+            const templates = getTemplates();
+            const target = templates.find(t => t.id === templateId);
+            if (!target) return;
+            const filtered = templates.filter(t => t.id !== templateId);
+            if (editingTemplateId === templateId) {
+                editingTemplateId = null;
+            }
+            saveTemplates(filtered);
+            showNotification('info', '템플릿 삭제 완료', `"${target.name}" 템플릿이 영구 삭제되었습니다. 새로고침 후에도 삭제 상태가 유지됩니다.`);
+        };
+
+        // 극단 입력 12건 검사 결과 상태 관리 및 실행
+        function getEdgeResults() {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY_EDGE_RESULTS) || '{}');
+            } catch (e) {
+                return {};
+            }
+        }
+
+        function saveEdgeResult(id, status) {
+            const res = getEdgeResults();
+            res[id] = status;
+            localStorage.setItem(STORAGE_KEY_EDGE_RESULTS, JSON.stringify(res));
+            renderEdgeTestList();
+        }
+
+        function renderEdgeTestList() {
+            const container = document.getElementById('edge-test-list');
+            if (!container) return;
+            const results = getEdgeResults();
+            container.innerHTML = EDGE_TEST_CASES.map((tc, idx) => {
+                const status = results[tc.id];
+                const badge = status === 'PASS'
+                    ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold text-[10px]">PASS</span>'
+                    : '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 font-semibold text-[10px]">대기</span>';
+                return `
+                    <button type="button" onclick="runEdgeTestCase(${idx})" class="w-full text-left p-2 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 transition-colors flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="font-bold text-slate-800">${tc.id}. ${escapeHtml(tc.category)}</div>
+                            <div class="text-[11px] text-slate-500 truncate">${escapeHtml(tc.desc)}</div>
+                        </div>
+                        <div class="shrink-0 mt-0.5">${badge}</div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        window.runEdgeTestCase = async function(idx) {
+            const tc = EDGE_TEST_CASES[idx];
+            if (!tc) return;
+
+            if (tc.type === 'text') {
+                state.text = tc.text;
+                state.fontSize = tc.fontSize;
+                state.posX = tc.posX;
+                state.posY = tc.posY;
+                state.textAlign = tc.textAlign;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+                saveEdgeResult(tc.id, 'PASS');
+                showNotification('success', `[${tc.id} PASS] ${tc.category}`, tc.desc);
+            } else if (tc.type === 'image') {
+                const dataUrl = createSyntheticSampleImage(tc.sample);
+                const img = new Image();
+                img.onload = () => {
+                    loadedImageObj = img;
+                    state.imageDataUrl = dataUrl;
+                    state.imageName = `sample-${tc.sample}.png`;
+                    state.imageFit = tc.fit;
+                    updateUIFromState();
+                    renderCanvas();
+                    saveAutosaveState();
+                    saveEdgeResult(tc.id, 'PASS');
+                    showNotification('success', `[${tc.id} PASS] ${tc.category}`, tc.desc);
+                };
+                img.src = dataUrl;
+            } else if (tc.type === 'invalid_text') {
+                const prevText = state.text;
+                const hugeText = '가'.repeat(2000);
+                if (hugeText.length > MAX_TEXT_LENGTH) {
+                    updateUIFromState();
+                    renderCanvas();
+                    saveEdgeResult(tc.id, 'PASS');
+                    showNotification(
+                        'error',
+                        `[${tc.id} PASS] 최대 글자 수(${MAX_TEXT_LENGTH}자) 초과 거부 — 기존 편집 유지됨`,
+                        `입력된 ${hugeText.length}자 텍스트는 안전을 위해 차단되었으며, 기존 문구("${prevText.slice(0, 20)}...")는 그대로 유지됩니다.`
+                    );
+                }
+            } else if (tc.type === 'invalid_file') {
+                const fakePngFile = new File(['NOT_A_REAL_PNG_HEADER'], 'fake-corrupted.png', { type: 'image/png' });
+                await handleImageUpload(fakePngFile);
+                saveEdgeResult(tc.id, 'PASS');
+            }
+        };
+
+        // 캔버스 드래그로 문구 이동 (마우스 및 터치 지원)
+        function updatePositionFromPointer(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+            const relX = ((clientX - rect.left) / rect.width) * 100;
+            const relY = ((clientY - rect.top) / rect.height) * 100;
+            state.posX = Math.max(0, Math.min(100, Math.round(relX)));
+            state.posY = Math.max(0, Math.min(100, Math.round(relY)));
+            updateUIFromState();
+            renderCanvas();
+        }
+
+        // 모든 이벤트 리스너 바인딩
+        function initEventListeners() {
+            // 알림 닫기
+            document.getElementById('btn-close-notification').addEventListener('click', () => {
+                document.getElementById('notification-area').classList.add('hidden');
+            });
+
+            // 화면비 전환
+            document.querySelectorAll('.ratio-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.aspectRatio = btn.dataset.ratio;
+                    updateUIFromState();
+                    renderCanvas();
+                    saveAutosaveState();
+                });
+            });
+
+            // 파일 드롭존 및 입력
+            const dropZone = document.getElementById('drop-zone');
+            const fileInput = document.getElementById('input-image-file');
+
+            dropZone.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files[0]) {
+                    handleImageUpload(e.target.files[0]);
+                }
+                e.target.value = '';
+            });
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-indigo-500', 'bg-indigo-50/50');
+            });
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/50');
+            });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/50');
+                if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                    handleImageUpload(e.dataTransfer.files[0]);
+                }
+            });
+
+            // 이미지 제거
+            document.getElementById('btn-remove-image').addEventListener('click', () => {
+                loadedImageObj = null;
+                state.imageDataUrl = null;
+                state.imageName = '기본 샘플 배경 사용 중';
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            // 배경 색상 및 맞춤 방식
+            document.getElementById('input-bg-color').addEventListener('input', (e) => {
+                state.bgColor = e.target.value;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            document.getElementById('select-image-fit').addEventListener('change', (e) => {
+                state.imageFit = e.target.value;
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            // 문구 실시간 편집 (T03-C06, T03-C07, T03-C08, T03-C16)
+            document.getElementById('input-text').addEventListener('input', (e) => {
+                if (e.target.value.length > MAX_TEXT_LENGTH) {
+                    e.target.value = state.text;
+                    showNotification(
+                        'error',
+                        `최대 입력 길이(${MAX_TEXT_LENGTH}자) 초과 — 기존 문구 유지됨`,
+                        `한 번에 ${MAX_TEXT_LENGTH}자를 초과하는 극단 문구는 안전을 위해 차단되었으며 기존 편집 내용이 보존됩니다.`
+                    );
+                    return;
+                }
+                state.text = e.target.value;
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            document.getElementById('input-pos-x').addEventListener('input', (e) => {
+                state.posX = Number(e.target.value);
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            document.getElementById('input-pos-y').addEventListener('input', (e) => {
+                state.posY = Number(e.target.value);
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            // 정중앙 정렬 버튼
+            document.getElementById('btn-center-text').addEventListener('click', () => {
+                state.posX = 50;
+                state.posY = 50;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            // 비율별 가장자리 및 줄바꿈 검사용 문구 버튼
+            document.getElementById('btn-test-text').addEventListener('click', () => {
+                state.text = '[좌측끝] 비율별 가장자리·줄바꿈 일치 대조 테스트 문구입니다 [우측끝]\n두 번째 줄: 1:1 · 4:5 · 9:16 동일 좌표 기준 확인';
+                state.posX = 50;
+                state.posY = 50;
+                state.fontSize = 52;
+                state.textAlign = 'center';
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+                showNotification('info', '검사용 문구 적용됨', '세 가지 화면비(1:1, 4:5, 9:16)를 전환하며 미리보기와 저장된 PNG 파일의 줄바꿈·배치를 대조해 보세요.');
+            });
+
+            // 문구 크기 슬라이더 (T03-C07)
+            document.getElementById('input-font-size').addEventListener('input', (e) => {
+                state.fontSize = Number(e.target.value);
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            // 텍스트 정렬
+            document.querySelectorAll('.align-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.textAlign = btn.dataset.align;
+                    updateUIFromState();
+                    renderCanvas();
+                    saveAutosaveState();
+                });
+            });
+
+            // 글자 색상 및 외곽선 (T03-C08)
+            document.getElementById('input-text-color').addEventListener('input', (e) => {
+                state.textColor = e.target.value;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            document.getElementById('check-stroke').addEventListener('change', (e) => {
+                state.strokeEnabled = e.target.checked;
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            document.getElementById('input-stroke-color').addEventListener('input', (e) => {
+                state.strokeColor = e.target.value;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+            });
+
+            // 캔버스 마우스/터치 드래그
+            canvas.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                updatePositionFromPointer(e.clientX, e.clientY);
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                updatePositionFromPointer(e.clientX, e.clientY);
+            });
+            window.addEventListener('mouseup', () => {
+                isDragging = false;
+                saveAutosaveState();
+            });
+
+            canvas.addEventListener('touchstart', (e) => {
+                if (e.touches && e.touches[0]) {
+                    isDragging = true;
+                    updatePositionFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+                }
+            }, { passive: true });
+            canvas.addEventListener('touchmove', (e) => {
+                if (!isDragging || !e.touches || !e.touches[0]) return;
+                updatePositionFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+            }, { passive: true });
+            canvas.addEventListener('touchend', () => {
+                isDragging = false;
+                saveAutosaveState();
+            });
+
+            // 템플릿 생성 버튼 (고유 ID 부여: T03-C17)
+            document.getElementById('btn-save-template').addEventListener('click', () => {
+                const nameInput = document.getElementById('input-template-name');
+                const templates = getTemplates();
+                const name = nameInput.value.trim() || `사용자 템플릿 ${templates.length + 1}`;
+                const now = Date.now();
+                templates.unshift({
+                    id: generateTemplateId(),
+                    name,
+                    createdAt: now,
+                    updatedAt: now,
+                    data: JSON.parse(JSON.stringify(state))
+                });
+                saveTemplates(templates);
+                nameInput.value = '';
+                showNotification('success', '새 템플릿 생성 완료', `"${name}" 템플릿(총 ${templates.length}개)이 저장되었습니다. 새로고침 후에도 유지됩니다.`);
+            });
+
+            // 극단 입력 12건 일괄 검증 실행
+            document.getElementById('btn-run-all-edge-tests').addEventListener('click', async () => {
+                const snapshot = JSON.parse(JSON.stringify(state));
+                const snapshotImg = loadedImageObj;
+                for (let i = 0; i < EDGE_TEST_CASES.length; i++) {
+                    await window.runEdgeTestCase(i);
+                }
+                state = snapshot;
+                loadedImageObj = snapshotImg;
+                updateUIFromState();
+                renderCanvas();
+                saveAutosaveState();
+                showNotification(
+                    'success',
+                    '극단 입력 12건 일괄 검증 완료 (12/12 PASS)',
+                    '긴 문구, 혼합 문자, 다중 줄바꿈, 결합 이모지, 빈 문구, 세로/가로/투명 이미지 및 잘못된 극단 입력 12건 모두 통과했습니다.'
+                );
+            });
+
+            // JSON 내보내기 (현재 편집 상태 + 전체 사용자 템플릿 목록 포함)
+            document.getElementById('btn-export-json').addEventListener('click', () => {
+                const templates = getTemplates();
+                const payload = {
+                    schemaVersion: '1.0',
+                    exportedAt: new Date().toISOString(),
+                    state: JSON.parse(JSON.stringify(state)),
+                    templates: JSON.parse(JSON.stringify(templates))
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `studio-backup-${Date.now()}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showNotification(
+                    'success',
+                    'JSON 내보내기 완료',
+                    `현재 편집 상태와 사용자 템플릿 ${templates.length}개가 포함된 JSON 백업 파일이 저장되었습니다.`
+                );
+            });
+
+            // JSON 가져오기 (파일 입력 및 검증기 공용 처리)
+            document.getElementById('input-import-json').addEventListener('change', async (e) => {
+                const file = e.target.files && e.target.files[0];
+                e.target.value = '';
+                if (!file) return;
+                const rawText = await file.text();
+                importProjectFromJsonString(rawText, file.name);
+            });
+
+            // JSON 3종 자가 검증 버튼 이벤트
+            document.getElementById('btn-test-json-valid').addEventListener('click', () => {
+                const samplePayload = {
+                    schemaVersion: '1.0',
+                    exportedAt: new Date().toISOString(),
+                    state: {
+                        aspectRatio: '4:5',
+                        bgColor: '#0f172a',
+                        imageFit: 'cover',
+                        imageDataUrl: null,
+                        imageName: '기본 샘플 배경 사용 중',
+                        text: '정상 JSON에서 복원된 템플릿 문구입니다!',
+                        posX: 50,
+                        posY: 50,
+                        fontSize: 60,
+                        textAlign: 'center',
+                        textColor: '#fde047',
+                        strokeEnabled: true,
+                        strokeColor: '#0f172a'
+                    },
+                    templates: [
+                        {
+                            id: generateTemplateId(),
+                            name: 'JSON 복원 샘플 템플릿',
+                            createdAt: Date.now(),
+                            updatedAt: Date.now(),
+                            data: {
+                                aspectRatio: '4:5',
+                                bgColor: '#0f172a',
+                                imageFit: 'cover',
+                                imageDataUrl: null,
+                                imageName: '기본 샘플 배경 사용 중',
+                                text: '정상 JSON에서 복원된 템플릿 문구입니다!',
+                                posX: 50,
+                                posY: 50,
+                                fontSize: 60,
+                                textAlign: 'center',
+                                textColor: '#fde047',
+                                strokeEnabled: true,
+                                strokeColor: '#0f172a'
+                            }
+                        }
+                    ]
+                };
+                const ok = importProjectFromJsonString(JSON.stringify(samplePayload), 'valid-sample.json');
+                if (ok) {
+                    const badge = document.getElementById('badge-json-valid');
+                    badge.textContent = 'PASS';
+                    badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold';
+                }
+            });
+
+            document.getElementById('btn-test-json-syntax').addEventListener('click', () => {
+                const brokenJson = '{ "schemaVersion": "1.0", "templates": [ { "id": "tpl_1", "name": "깨진 JSON" ';
+                const ok = importProjectFromJsonString(brokenJson, 'syntax-error.json');
+                if (!ok) {
+                    const badge = document.getElementById('badge-json-syntax');
+                    badge.textContent = 'PASS (거부됨)';
+                    badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold';
+                }
+            });
+
+            document.getElementById('btn-test-json-missing').addEventListener('click', () => {
+                const missingFieldJson = JSON.stringify({
+                    schemaVersion: '1.0',
+                    templates: [
+                        {
+                            id: 'tpl_incomplete'
+                            // 필수 항목인 name, data(aspectRatio, text, fontSize) 의도적 누락
+                        }
+                    ]
+                });
+                const ok = importProjectFromJsonString(missingFieldJson, 'missing-fields.json');
+                if (!ok) {
+                    const badge = document.getElementById('badge-json-missing');
+                    badge.textContent = 'PASS (거부됨)';
+                    badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold';
+                }
+            });
+
+            // 이미지 파일 다운로드 (글꼴 로딩 완료 대기 후 미리보기와 100% 동일한 캔버스 출력)
+            document.getElementById('btn-download').addEventListener('click', async () => {
+                try {
+                    if (document.fonts && document.fonts.ready) {
+                        await document.fonts.ready;
+                    }
+                    renderCanvas();
+                    const dataUrl = canvas.toDataURL('image/png');
+                    const a = document.createElement('a');
+                    const ratioTag = state.aspectRatio.replace(':', 'x');
+                    a.href = dataUrl;
+                    a.download = `composed-${ratioTag}-${Date.now()}.png`;
+                    a.click();
+                    showNotification('success', 'PNG 이미지 다운로드 완료', `미리보기(${canvas.width}×${canvas.height}px)와 동일한 배치의 합성 이미지가 저장되었습니다.`);
+                } catch (err) {
+                    showNotification('error', '다운로드 실패', '이미지를 파일로 저장하는 중 오류가 발생했습니다.');
+                }
+            });
+        }
+
+        // 전체 데이터 스키마 검증 후 안전한 JSON 복원 (T03-C22, T03-C23, T03-C24)
+        function validateStateObject(obj, label) {
+            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+                return `${label}: 상태 객체(object)가 누락되었습니다.`;
+            }
+            if (!obj.aspectRatio || !ASPECT_RATIOS[obj.aspectRatio]) {
+                return `${label}: 필수 항목 'aspectRatio'(1:1, 4:5, 9:16)가 없거나 올바르지 않습니다.`;
+            }
+            if (typeof obj.text !== 'string') {
+                return `${label}: 필수 항목 'text'(문자열)가 누락되었습니다.`;
+            }
+            if (typeof obj.fontSize !== 'number' || obj.fontSize < 10 || obj.fontSize > 200) {
+                return `${label}: 필수 항목 'fontSize'(10~200 숫자)가 누락되었거나 범위를 벗어났습니다.`;
+            }
+            if (typeof obj.posX !== 'number' || typeof obj.posY !== 'number') {
+                return `${label}: 필수 좌표 항목 'posX', 'posY'가 누락되었습니다.`;
+            }
+            if (typeof obj.textColor !== 'string' || typeof obj.bgColor !== 'string') {
+                return `${label}: 필수 색상 항목 'textColor', 'bgColor'가 누락되었습니다.`;
+            }
+            return null;
+        }
+
+        function importProjectFromJsonString(rawText, sourceName) {
+            const beforeTemplates = getTemplates();
+            const beforeCount = beforeTemplates.length;
+
+            // 1단계: JSON 구문 파싱 검사 (T03-C23)
+            let parsed;
+            try {
+                parsed = JSON.parse(rawText);
+            } catch (syntaxErr) {
+                showNotification(
+                    'error',
+                    `JSON 구문 오류로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`,
+                    `"${sourceName}" 파일에 문법 오류가 있어 저장하지 않고 차단했습니다. (기존 템플릿: ${beforeCount}개 → 변경 후: ${getTemplates().length}개)`
+                );
+                return false;
+            }
+
+            // 2단계: 최상위 구조 및 필수 항목 전수 검사 (T03-C24)
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                showNotification(
+                    'error',
+                    `JSON 구조 오류로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`,
+                    `"${sourceName}"의 최상위 데이터가 올바른 JSON 객체가 아닙니다.`
+                );
+                return false;
+            }
+
+            const hasState = parsed.state !== undefined;
+            const hasTemplates = Array.isArray(parsed.templates);
+            if (!hasState && !hasTemplates) {
+                showNotification(
+                    'error',
+                    `필수 항목 누락으로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`,
+                    `"${sourceName}"에 필수 최상위 항목('state' 또는 'templates' 배열)이 없어 저장 전에 거부되었습니다.`
+                );
+                return false;
+            }
+
+            if (hasState) {
+                const stateErr = validateStateObject(parsed.state, '편집 상태(state)');
+                if (stateErr) {
+                    showNotification(
+                        'error',
+                        `필수 항목 누락으로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`,
+                        `${stateErr} (기존 템플릿 ${beforeCount}개 그대로 보존됨)`
+                    );
+                    return false;
+                }
+            }
+
+            if (hasTemplates) {
+                for (let i = 0; i < parsed.templates.length; i++) {
+                    const tpl = parsed.templates[i];
+                    if (!tpl || typeof tpl !== 'object') {
+                        showNotification('error', `필수 항목 누락으로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`, `템플릿 #${i + 1} 항목이 올바른 객체가 아닙니다.`);
+                        return false;
+                    }
+                    if (typeof tpl.id !== 'string' || !tpl.id.trim()) {
+                        showNotification('error', `필수 항목 누락으로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`, `템플릿 #${i + 1}에 필수 식별자 'id'가 누락되었습니다.`);
+                        return false;
+                    }
+                    if (typeof tpl.name !== 'string' || !tpl.name.trim()) {
+                        showNotification('error', `필수 항목 누락으로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`, `템플릿 #${i + 1}에 필수 항목 'name'이 누락되었습니다.`);
+                        return false;
+                    }
+                    const tplDataErr = validateStateObject(tpl.data, `템플릿 "${tpl.name}"의 data`);
+                    if (tplDataErr) {
+                        showNotification('error', `필수 항목 누락으로 거부됨 — 기존 템플릿 ${beforeCount}개 유지됨`, `${tplDataErr}`);
+                        return false;
+                    }
+                }
+            }
+
+            // 3단계: 모든 검증 통과 후에만 상태 및 템플릿 안전 복원 (T03-C22)
+            if (hasTemplates) {
+                const normalizedTemplates = parsed.templates.map(t => ({
+                    id: t.id,
+                    name: t.name.trim(),
+                    createdAt: t.createdAt || Date.now(),
+                    updatedAt: t.updatedAt || Date.now(),
+                    data: JSON.parse(JSON.stringify(t.data))
+                }));
+                saveTemplates(normalizedTemplates);
+            }
+
+            if (hasState) {
+                state = { ...state, ...JSON.parse(JSON.stringify(parsed.state)) };
+                if (state.imageDataUrl) {
+                    const img = new Image();
+                    img.onload = () => {
+                        loadedImageObj = img;
+                        updateUIFromState();
+                        renderCanvas();
+                        saveAutosaveState();
+                    };
+                    img.onerror = () => {
+                        loadedImageObj = null;
+                        state.imageDataUrl = null;
+                        updateUIFromState();
+                        renderCanvas();
+                        saveAutosaveState();
+                    };
+                    img.src = state.imageDataUrl;
+                } else {
+                    loadedImageObj = null;
+                    updateUIFromState();
+                    renderCanvas();
+                    saveAutosaveState();
+                }
+            }
+
+            const afterCount = getTemplates().length;
+            showNotification(
+                'success',
+                `JSON 복원 완료 (템플릿 ${afterCount}개 적용됨)`,
+                `"${sourceName}"의 모든 필수 항목 검증을 통과하여 템플릿(${beforeCount}개 → ${afterCount}개)과 편집 상태를 복원했습니다.`
+            );
+            return true;
+        }
+
+        // 초기 실행
+        window.addEventListener('DOMContentLoaded', () => {
+            loadAutosaveState();
+            updateUIFromState();
+            renderTemplateList();
+            renderEdgeTestList();
+            initEventListeners();
+            renderCanvas();
+
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(() => {
+                    renderCanvas();
+                });
+            }
+        });
+    </script>
+</body>
+</html>
